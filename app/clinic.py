@@ -79,3 +79,102 @@ def normalize_service(text: str) -> str | None:
 
 def is_open_on(d: date) -> bool:
     return d.weekday() in OPEN_WEEKDAYS
+
+
+@dataclass
+class AvailabilityResult:
+    available: bool
+    reason: str
+    requested: str | None
+    suggested_slots: list[str]
+
+
+def _day_slots(d: date) -> list[datetime]:
+    slots: list[datetime] = []
+    cur = datetime.combine(d, OPEN_TIME)
+    end = datetime.combine(d, CLOSE_TIME)
+    while cur + timedelta(minutes=SLOT_MINUTES) <= end:
+        slots.append(cur)
+        cur += timedelta(minutes=SLOT_MINUTES)
+    return slots
+
+
+def check_availability(
+    requested_dt: datetime | None,
+    booked: set[datetime] | None = None,
+    now: datetime | None = None,
+) -> AvailabilityResult:
+    """Decide whether a requested datetime is bookable and suggest alternatives.
+
+    `booked` is the set of already-taken slot start times (Sheet is the source
+    of truth in this MVP). `now` is injectable for deterministic tests.
+    """
+    booked = booked or set()
+    now = now or datetime.now()
+
+    def suggestions(from_day: date, count: int = 3) -> list[str]:
+        out: list[str] = []
+        d = from_day
+        for _ in range(14):  # look ahead up to two weeks
+            if is_open_on(d):
+                for s in _day_slots(d):
+                    if s > now and s not in booked:
+                        out.append(s.strftime("%A, %d %b %Y at %I:%M %p"))
+                        if len(out) >= count:
+                            return out
+            d += timedelta(days=1)
+        return out
+
+    if requested_dt is None:
+        return AvailabilityResult(
+            available=False,
+            reason="no_time_given",
+            requested=None,
+            suggested_slots=suggestions(now.date()),
+        )
+
+    req_day = requested_dt.date()
+    if not is_open_on(req_day):
+        return AvailabilityResult(
+            available=False,
+            reason="closed_day",
+            requested=requested_dt.strftime("%A, %d %b %Y at %I:%M %p"),
+            suggested_slots=suggestions(req_day + timedelta(days=1)),
+        )
+
+    if not (OPEN_TIME <= requested_dt.time() < CLOSE_TIME):
+        return AvailabilityResult(
+            available=False,
+            reason="outside_hours",
+            requested=requested_dt.strftime("%A, %d %b %Y at %I:%M %p"),
+            suggested_slots=suggestions(req_day),
+        )
+
+    if requested_dt <= now:
+        return AvailabilityResult(
+            available=False,
+            reason="in_past",
+            requested=requested_dt.strftime("%A, %d %b %Y at %I:%M %p"),
+            suggested_slots=suggestions(now.date()),
+        )
+
+    # Snap to nearest slot boundary for the "taken" check.
+    snapped = requested_dt.replace(
+        minute=0 if requested_dt.minute < SLOT_MINUTES else SLOT_MINUTES,
+        second=0,
+        microsecond=0,
+    )
+    if snapped in booked:
+        return AvailabilityResult(
+            available=False,
+            reason="slot_taken",
+            requested=requested_dt.strftime("%A, %d %b %Y at %I:%M %p"),
+            suggested_slots=suggestions(req_day),
+        )
+
+    return AvailabilityResult(
+        available=True,
+        reason="ok",
+        requested=requested_dt.strftime("%A, %d %b %Y at %I:%M %p"),
+        suggested_slots=[],
+    )
