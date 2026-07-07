@@ -17,6 +17,25 @@ class Settings(BaseSettings):
     sheet_id: str = ""
     sheet_worksheet: str = "Appointments"
 
+    # Email (SMTP)
+    smtp_host: str = ""
+    smtp_port: int = 587
+    smtp_user: str = ""
+    smtp_password: str = ""
+    from_email: str = "reception@quensultingai-dental.com"
+    clinic_inbox: str = "reception@quensultingai-dental.com"
+
+    # Outbound webhook fired after a successful booking
+    booking_webhook_url: str = ""
+
+    # Human transfer / escalation
+    transfer_phone_number: str = "+919999999999"
+
+    # Toggle side effects off for local/dev testing without credentials
+    enable_sheets: bool = True
+    enable_email: bool = True
+    enable_webhook: bool = True
+
 
 @lru_cache
 def get_settings() -> Settings:
