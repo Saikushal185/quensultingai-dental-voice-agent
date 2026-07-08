@@ -65,6 +65,8 @@ def test_requires_secret():
     assert r.status_code == 401
 
 
+# ---------- endpoints ----------
+
 def test_check_availability_endpoint_sunday():
     r = client.post(
         "/retell/check-availability",
@@ -75,3 +77,66 @@ def test_check_availability_endpoint_sunday():
     body = r.json()
     assert body["data"]["available"] is False
     assert body["data"]["suggested_slots"]
+
+
+def test_book_appointment_success():
+    r = client.post(
+        "/retell/book-appointment",
+        headers=AUTH,
+        json={
+            "args": {
+                "name": "Asha Rao",
+                "phone": "+919812345678",
+                "service": "cleaning",
+                "appointment_datetime_iso": "2026-07-08T11:00",
+                "email": "asha@example.com",
+            },
+            "call": {"call_id": "test123", "from_number": "+919812345678"},
+        },
+    )
+    assert r.status_code == 200
+    body = r.json()
+    assert body["success"] is True
+    assert body["data"]["confirmation_id"].startswith("QAI-")
+    assert body["data"]["side_effects"]["sheet"] is True
+
+
+def test_book_appointment_rejects_closed_day():
+    r = client.post(
+        "/retell/book-appointment",
+        headers=AUTH,
+        json={
+            "args": {
+                "name": "Bob",
+                "phone": "123",
+                "service": "Teeth Whitening",
+                "appointment_datetime_iso": "2026-07-12T10:00",  # Sunday
+            }
+        },
+    )
+    assert r.json()["success"] is False
+
+
+def test_book_appointment_bad_datetime():
+    r = client.post(
+        "/retell/book-appointment",
+        headers=AUTH,
+        json={
+            "args": {
+                "name": "Bob",
+                "phone": "123",
+                "service": "Teeth Whitening",
+                "appointment_datetime_iso": "not-a-date",
+            }
+        },
+    )
+    assert r.json()["success"] is False
+
+
+def test_missing_required_field_422():
+    r = client.post(
+        "/retell/book-appointment",
+        headers=AUTH,
+        json={"args": {"name": "Bob"}},  # missing phone/service/datetime
+    )
+    assert r.status_code == 422
