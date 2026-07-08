@@ -1,8 +1,8 @@
 """FastAPI backend for the QuensultingAI Dental Clinic Retell voice agent.
 
-Exposes the custom-function endpoints Retell calls during a conversation. All
-booking side effects (Google Sheets, email, webhook) are orchestrated here with
-partial-failure reporting.
+Exposes the custom-function endpoints Retell calls during a conversation, plus
+an inbound event webhook for call logging. All booking side effects (Google
+Sheets, email, webhook) are orchestrated here with partial-failure reporting.
 """
 from __future__ import annotations
 
@@ -11,7 +11,7 @@ import uuid
 from datetime import datetime
 
 from dateutil import parser as dtparser
-from fastapi import Depends, FastAPI
+from fastapi import Depends, FastAPI, Request
 
 from . import clinic, notify, sheets
 from .models import (
@@ -164,3 +164,13 @@ async def book_appointment(
         ),
         data={"confirmation_id": confirmation_id, "side_effects": side_effects},
     )
+
+
+@app.post("/retell/inbound")
+async def inbound_event(request: Request) -> dict:
+    """Log Retell call lifecycle events (call_started / call_ended / call_analyzed)."""
+    body = await request.json()
+    event = body.get("event", "unknown")
+    call = body.get("call", {})
+    logger.info("Retell event=%s call_id=%s from=%s", event, call.get("call_id"), call.get("from_number"))
+    return {"received": True}
