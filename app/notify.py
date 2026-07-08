@@ -1,9 +1,11 @@
-"""Post-booking notifications: confirmation email (SMTP)."""
+"""Post-booking notifications: confirmation email (SMTP) + outbound webhook."""
 from __future__ import annotations
 
 import logging
 import smtplib
 from email.mime.text import MIMEText
+
+import httpx
 
 from .clinic import CLINIC_ADDRESS, CLINIC_NAME
 from .config import get_settings
@@ -57,4 +59,20 @@ def send_confirmation_email(
         return True
     except Exception:
         logger.exception("Failed to send confirmation email")
+        return False
+
+
+def fire_webhook(payload: dict) -> bool:
+    """POST the booking payload to the configured webhook. Never raises."""
+    settings = get_settings()
+    if not settings.enable_webhook or not settings.booking_webhook_url:
+        logger.info("[webhook disabled] would POST: %s", payload)
+        return settings.enable_webhook  # True if enabled-but-unset would be a no-op
+    try:
+        resp = httpx.post(settings.booking_webhook_url, json=payload, timeout=15)
+        resp.raise_for_status()
+        logger.info("Webhook fired -> %s", resp.status_code)
+        return True
+    except Exception:
+        logger.exception("Failed to fire booking webhook")
         return False
