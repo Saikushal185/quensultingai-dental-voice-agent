@@ -73,3 +73,25 @@ def append_appointment(
     ws = _worksheet()
     ws.append_row(row, value_input_option="USER_ENTERED")
     logger.info("Appended appointment row for %s", name)
+
+
+def booked_slot_starts() -> set[datetime]:
+    """Return already-booked slot start times (for availability checks)."""
+    settings = get_settings()
+    if not settings.enable_sheets:
+        return set()
+    try:
+        ws = _worksheet()
+        records = ws.get_all_records()
+    except Exception:  # pragma: no cover - network/creds issues degrade gracefully
+        logger.exception("Could not read booked slots; treating as empty")
+        return set()
+    out: set[datetime] = set()
+    for r in records:
+        if str(r.get("status", "")).lower() != "confirmed":
+            continue
+        try:
+            out.add(datetime.fromisoformat(str(r["appointment_datetime"])))
+        except (ValueError, KeyError):
+            continue
+    return out
