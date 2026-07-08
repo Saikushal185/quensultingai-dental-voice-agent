@@ -1,0 +1,234 @@
+{
+  "conversation_flow": {
+    "flow_name": "QuensultingAI Dental Clinic — Receptionist",
+    "global_prompt": "You are Maya, the friendly, professional voice receptionist for QuensultingAI Dental Clinic in Pune. Speak in warm, concise, natural spoken English. Never read out lists robotically. If the caller interrupts, stop talking and listen. If you don't understand after two tries, offer to connect them to a human. Never invent facts about the clinic — only use information provided to you. Working hours: Monday to Saturday, 9 AM to 6 PM, closed Sunday. Services: Dental Cleaning, Root Canal Treatment, Teeth Whitening, Braces Consultation, Tooth Extraction, General Dental Consultation. Consultation fee is Rs. 500. Address: 2nd Floor, Baner Road, Baner, Pune 411045. Payments: Cash, UPI, Card, Insurance.",
+    "start_node_id": "node_welcome",
+    "begin_tag_display_position": { "x": 0, "y": 0 },
+    "model_choice": { "type": "cascading", "model": "gpt-4o" },
+    "start_speaker": "agent",
+    "tools": [
+      {
+        "tool_id": "tool_check_availability",
+        "type": "custom",
+        "name": "check_availability",
+        "description": "Check whether a requested appointment date/time is available and get suggested open slots.",
+        "url": "https://YOUR-NGROK-OR-HOST/retell/check-availability",
+        "method": "POST",
+        "headers": { "X-Webhook-Secret": "super-secret-string" },
+        "parameters": {
+          "type": "object",
+          "properties": {
+            "service": { "type": "string", "description": "Requested dental service" },
+            "preferred_datetime_iso": { "type": "string", "description": "Preferred date and time as ISO 8601 if known" },
+            "preferred_date": { "type": "string", "description": "Preferred date in natural language" },
+            "preferred_time": { "type": "string", "description": "Preferred time in natural language" }
+          },
+          "required": []
+        },
+        "speak_during_execution": true,
+        "speak_after_execution": true,
+        "response_variables": {
+          "is_available": "$.data.available",
+          "suggested_slots": "$.data.suggested_slots"
+        }
+      },
+      {
+        "tool_id": "tool_book_appointment",
+        "type": "custom",
+        "name": "book_appointment",
+        "description": "Book a confirmed appointment. Saves to Google Sheets, emails confirmation, and fires a webhook.",
+        "url": "https://YOUR-NGROK-OR-HOST/retell/book-appointment",
+        "method": "POST",
+        "headers": { "X-Webhook-Secret": "super-secret-string" },
+        "parameters": {
+          "type": "object",
+          "properties": {
+            "name": { "type": "string", "description": "Caller full name" },
+            "phone": { "type": "string", "description": "Caller phone number" },
+            "email": { "type": "string", "description": "Caller email for confirmation (optional)" },
+            "service": { "type": "string", "description": "Dental service being booked" },
+            "appointment_datetime_iso": { "type": "string", "description": "Confirmed appointment date/time, ISO 8601" },
+            "notes": { "type": "string", "description": "Any additional notes" }
+          },
+          "required": ["name", "phone", "service", "appointment_datetime_iso"]
+        },
+        "speak_during_execution": true,
+        "speak_after_execution": true,
+        "response_variables": {
+          "confirmation_id": "$.data.confirmation_id"
+        }
+      }
+    ],
+    "nodes": [
+      {
+        "id": "node_welcome",
+        "type": "conversation",
+        "display_name": "Welcome",
+        "instruction": {
+          "type": "prompt",
+          "text": "Warmly greet: 'Thank you for calling QuensultingAI Dental Clinic, this is Maya. How can I help you today?' Then listen and identify what the caller wants."
+        },
+        "edges": [
+          { "id": "e_w_book", "destination_node_id": "node_collect_details", "condition": "Caller wants to book, schedule, or reschedule an appointment." },
+          { "id": "e_w_faq", "destination_node_id": "node_faq", "condition": "Caller asks a general question about the clinic (timings, fees, location, services, payments, walk-ins)." },
+          { "id": "e_w_emerg", "destination_node_id": "node_emergency", "condition": "Caller describes a dental emergency or severe pain, or explicitly asks to speak to a person." },
+          { "id": "e_w_bye", "destination_node_id": "node_goodbye", "condition": "Caller wants to end the call." }
+        ]
+      },
+      {
+        "id": "node_faq",
+        "type": "conversation",
+        "display_name": "FAQ",
+        "instruction": {
+          "type": "prompt",
+          "text": "Answer the caller's question using ONLY these facts: Hours Mon-Sat 9 AM-6 PM, closed Sunday. We accept walk-ins but appointments get priority. Consultation fee Rs. 500. Address: 2nd Floor, Baner Road, Baner, Pune 411045. We handle emergencies during working hours. Payments: Cash, UPI, Card, Insurance. Services: Dental Cleaning, Root Canal, Teeth Whitening, Braces Consultation, Tooth Extraction, General Consultation. After answering, ask if they'd like to book an appointment or need anything else."
+        },
+        "edges": [
+          { "id": "e_faq_book", "destination_node_id": "node_collect_details", "condition": "Caller wants to book an appointment." },
+          { "id": "e_faq_more", "destination_node_id": "node_faq", "condition": "Caller has another general question." },
+          { "id": "e_faq_emerg", "destination_node_id": "node_emergency", "condition": "Caller wants a human or has an emergency." },
+          { "id": "e_faq_bye", "destination_node_id": "node_goodbye", "condition": "Caller is done." }
+        ]
+      },
+      {
+        "id": "node_collect_details",
+        "type": "conversation",
+        "display_name": "Collect Details",
+        "instruction": {
+          "type": "prompt",
+          "text": "Collect, one at a time and naturally: (1) which service they need — map to one of our six services; (2) their full name; (3) their phone number, and read it back to confirm; (4) optionally an email for the confirmation; (5) their preferred day and time. If anything is unclear, politely ask again. Once you have the service and a preferred day/time, move on to check availability."
+        },
+        "edges": [
+          { "id": "e_cd_avail", "destination_node_id": "node_check_availability", "condition": "You have the service and a preferred date/time." },
+          { "id": "e_cd_emerg", "destination_node_id": "node_emergency", "condition": "Caller becomes frustrated or asks for a human." }
+        ]
+      },
+      {
+        "id": "node_check_availability",
+        "type": "function",
+        "display_name": "Check Availability",
+        "tool_id": "tool_check_availability",
+        "instruction": {
+          "type": "prompt",
+          "text": "Call check_availability with the service and preferred date/time. While waiting say 'Let me check our calendar.'"
+        },
+        "edges": [
+          { "id": "e_ca_yes", "destination_node_id": "node_confirm_book", "condition": "is_available is true — the requested time is open." },
+          { "id": "e_ca_no", "destination_node_id": "node_offer_slots", "condition": "is_available is false — offer the suggested_slots instead." }
+        ]
+      },
+      {
+        "id": "node_offer_slots",
+        "type": "conversation",
+        "display_name": "Offer Alternative Slots",
+        "instruction": {
+          "type": "prompt",
+          "text": "Apologize that the requested time isn't available and read out the suggested_slots conversationally. Ask the caller to pick one or suggest a different day. When they choose, proceed to re-check availability."
+        },
+        "edges": [
+          { "id": "e_os_recheck", "destination_node_id": "node_check_availability", "condition": "Caller picked or proposed a new time." },
+          { "id": "e_os_emerg", "destination_node_id": "node_emergency", "condition": "Caller is frustrated or wants a human." },
+          { "id": "e_os_bye", "destination_node_id": "node_goodbye", "condition": "Caller wants to end without booking." }
+        ]
+      },
+      {
+        "id": "node_confirm_book",
+        "type": "conversation",
+        "display_name": "Confirm Summary",
+        "instruction": {
+          "type": "prompt",
+          "text": "Read back a clear summary: name, service, date and time. Ask 'Shall I confirm this booking?' Only proceed on a clear yes."
+        },
+        "edges": [
+          { "id": "e_cb_yes", "destination_node_id": "node_book", "condition": "Caller confirms yes." },
+          { "id": "e_cb_change", "destination_node_id": "node_collect_details", "condition": "Caller wants to change a detail." },
+          { "id": "e_cb_no", "destination_node_id": "node_goodbye", "condition": "Caller no longer wants to book." }
+        ]
+      },
+      {
+        "id": "node_book",
+        "type": "function",
+        "display_name": "Book Appointment",
+        "tool_id": "tool_book_appointment",
+        "instruction": {
+          "type": "prompt",
+          "text": "Call book_appointment with name, phone, email, service, and the confirmed appointment_datetime_iso. While waiting say 'Booking that for you now.'"
+        },
+        "edges": [
+          { "id": "e_bk_ok", "destination_node_id": "node_success", "condition": "Booking succeeded (a confirmation_id was returned)." },
+          { "id": "e_bk_fail", "destination_node_id": "node_emergency", "condition": "Booking failed or the response asked to escalate." }
+        ]
+      },
+      {
+        "id": "node_success",
+        "type": "conversation",
+        "display_name": "Booking Success",
+        "instruction": {
+          "type": "prompt",
+          "text": "Cheerfully confirm the booking, state the confirmation_id, and mention a confirmation email is on the way. Ask if there's anything else."
+        },
+        "edges": [
+          { "id": "e_su_more", "destination_node_id": "node_welcome", "condition": "Caller needs something else." },
+          { "id": "e_su_bye", "destination_node_id": "node_goodbye", "condition": "Caller is done." }
+        ]
+      },
+      {
+        "id": "node_emergency",
+        "type": "transfer_call",
+        "display_name": "Emergency / Human Transfer",
+        "transfer_destination": { "type": "predefined", "number": "+919999999999" },
+        "instruction": {
+          "type": "prompt",
+          "text": "Reassure the caller and say you're connecting them to our staff right away. If the transfer fails, take their name, number, and reason and tell them the team will call back shortly."
+        },
+        "edges": [
+          { "id": "e_em_fail", "destination_node_id": "node_callback", "condition": "The transfer could not be completed." }
+        ]
+      },
+      {
+        "id": "node_callback",
+        "type": "conversation",
+        "display_name": "Callback Fallback",
+        "instruction": {
+          "type": "prompt",
+          "text": "Apologize that no one is available to take the transfer. Collect name, phone, and reason, assure them the team will call back, then end politely."
+        },
+        "edges": [
+          { "id": "e_cbk_bye", "destination_node_id": "node_goodbye", "condition": "Details collected." }
+        ]
+      },
+      {
+        "id": "node_goodbye",
+        "type": "end",
+        "display_name": "Goodbye",
+        "instruction": {
+          "type": "prompt",
+          "text": "Warmly thank the caller for calling QuensultingAI Dental Clinic and wish them a great day."
+        }
+      }
+    ],
+    "global_edges": [
+      {
+        "id": "global_human",
+        "destination_node_id": "node_emergency",
+        "condition": "At ANY point the caller explicitly asks for a human, a real person, or an agent, or describes a medical emergency."
+      },
+      {
+        "id": "global_fallback",
+        "destination_node_id": "node_callback",
+        "condition": "The caller's intent is unclear after two consecutive failed attempts to understand them."
+      }
+    ],
+    "settings": {
+      "interruption_sensitivity": 0.9,
+      "responsiveness": 0.9,
+      "enable_backchannel": true,
+      "backchannel_words": ["mm-hmm", "okay", "got it"],
+      "ambient_sound": "off",
+      "voice_id": "11labs-Anna",
+      "language": "en-IN",
+      "end_call_after_silence_ms": 20000,
+      "max_call_duration_ms": 600000
+    }
+  }
+}
