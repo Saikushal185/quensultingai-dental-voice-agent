@@ -33,6 +33,28 @@ class CheckAvailabilityRequest(BaseModel):
     model_config = {"extra": "allow"}
 
 
+class BookAppointmentArgs(BaseModel):
+    name: str
+    phone: str
+    service: str
+    appointment_datetime_iso: str
+    email: str | None = None
+    notes: str | None = None
+
+    @field_validator("name", "phone", "service", "appointment_datetime_iso")
+    @classmethod
+    def _not_blank(cls, v: str) -> str:
+        if not v or not str(v).strip():
+            raise ValueError("must not be blank")
+        return str(v).strip()
+
+
+class BookAppointmentRequest(BaseModel):
+    args: BookAppointmentArgs
+    call: RetellCallMeta | None = None
+    model_config = {"extra": "allow"}
+
+
 class ToolResponse(BaseModel):
     """Uniform response shape Retell reads back to the caller."""
 
