@@ -95,3 +95,20 @@ ngrok http 8000           # copy the https URL
 ### 6. Verify end-to-end
 - Book an appointment by voice → confirm a new row appears in the Google Sheet,
   a confirmation email arrives, and your webhook endpoint receives the payload.
+
+## Design decisions
+- **Backend owns availability**, so the LLM can never promise an impossible slot
+  (Sunday / after-hours / double-booked are all rejected with alternatives).
+- **Partial-failure handling**: the booking only hard-fails (and escalates to a
+  human) if the *Sheet* write fails; email/webhook failures are logged and
+  reported in `side_effects` but don't block the caller.
+- **Shared-secret auth** on every Retell call via `X-Webhook-Secret`.
+- **Side-effect toggles** (`ENABLE_*`) make the whole thing runnable and testable
+  offline.
+
+## Assumptions
+- Consultation fee ₹500, 30-minute slots, placeholder Pune address — all editable
+  in `app/clinic.py`.
+- The Google Sheet is the source of truth for booked slots (no external calendar).
+- Emergencies/human requests transfer to a configurable number; if the transfer
+  can't complete, a callback message is taken.
