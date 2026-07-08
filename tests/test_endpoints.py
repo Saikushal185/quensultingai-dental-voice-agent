@@ -1,6 +1,7 @@
-"""Tests for the pure availability + service-normalization logic.
+"""Tests for availability logic and the booking endpoints.
 
-These cover the clinic domain module in isolation (no I/O, no HTTP).
+Side effects (Sheets/email/webhook) are disabled via env so the suite runs
+offline with no credentials.
 """
 import os
 from datetime import datetime
@@ -12,7 +13,14 @@ os.environ.update(
     WEBHOOK_SECRET="test-secret",
 )
 
+import pytest
+from fastapi.testclient import TestClient
+
 from app import clinic
+from app.main import app
+
+client = TestClient(app)
+AUTH = {"X-Webhook-Secret": "test-secret"}
 
 
 # ---------- pure availability logic ----------
@@ -48,3 +56,22 @@ def test_service_normalization():
     assert clinic.normalize_service("rct please") == "Root Canal Treatment"
     assert clinic.normalize_service("get my tooth pulled") == "Tooth Extraction"
     assert clinic.normalize_service("banana") is None
+
+
+# ---------- endpoint auth ----------
+
+def test_requires_secret():
+    r = client.post("/retell/check-availability", json={"args": {}})
+    assert r.status_code == 401
+
+
+def test_check_availability_endpoint_sunday():
+    r = client.post(
+        "/retell/check-availability",
+        headers=AUTH,
+        json={"args": {"service": "Dental Cleaning", "preferred_datetime_iso": "2026-07-12T10:00"}},
+    )
+    assert r.status_code == 200
+    body = r.json()
+    assert body["data"]["available"] is False
+    assert body["data"]["suggested_slots"]
